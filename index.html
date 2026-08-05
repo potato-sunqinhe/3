@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>矢量合成实验室 Pro · 双向耦合版</title>
+    <style>
+        :root {
+            --bg-deep: #020617;
+            --glass-bg: rgba(30, 41, 59, 0.65);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --c-f1: #fb7185;
+            --c-f2: #38bdf8;
+            --c-res: #4ade80;
+            --c-text: #f8fafc;
+            --c-text-dim: #94a3b8;
+            --c-warn: #fbbf24;
+            --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+        body { background: var(--bg-deep); color: var(--c-text); font-family: var(--font-ui); height: 100vh; overflow: hidden; display: flex; }
+
+        .grid-bg {
+            position: absolute; inset: 0; z-index: 0; pointer-events: none;
+            background-image: 
+                radial-gradient(circle at center, rgba(56,189,248,0.03) 0%, transparent 70%),
+                linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 40px 40px, 40px 40px;
+        }
+        .viewport { flex: 1; position: relative; z-index: 1; cursor: crosshair; }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .sidebar {
+            width: 370px; background: var(--glass-bg);
+            backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
+            border-left: 1px solid var(--glass-border);
+            padding: 28px; display: flex; flex-direction: column; gap: 22px; z-index: 10;
+            box-shadow: -10px 0 40px rgba(0,0,0,0.4); overflow-y: auto;
+        }
+        .header h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 4px; }
+        .header p { font-size: 0.7rem; color: var(--c-text-dim); letter-spacing: 0.05em; text-transform: uppercase; }
+
+        /* 模式指示器 */
+        .mode-badge {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 0.7rem; font-family: var(--font-mono); padding: 4px 10px;
+            border-radius: 20px; border: 1px solid var(--glass-border);
+            background: rgba(255,255,255,0.04); color: var(--c-text-dim);
+            transition: all 0.3s;
+        }
+        .mode-badge.inverse { border-color: var(--c-res); color: var(--c-res); background: rgba(74,222,128,0.08); }
+        .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+        .control-group { display: flex; flex-direction: column; gap: 10px; }
+        .label-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.82rem; font-weight: 500; }
+        .val-badge { font-family: var(--font-mono); font-size: 0.78rem; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); min-width: 65px; text-align: right; }
+
+        input[type="range"] {
+            -webkit-appearance: none; width: 100%; height: 6px;
+            background: rgba(255,255,255,0.08); border-radius: 3px; outline: none; transition: background 0.2s;
+        }
+        input[type="range"]:hover { background: rgba(255,255,255,0.12); }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
+            border: 3px solid var(--bg-deep); cursor: grab;
+            box-shadow: 0 0 0 2px rgba(255,255,255,0.1), 0 4px 12px rgba(0,0,0,0.3);
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+        input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; transform: scale(1.2); }
+        input[type="range"].clamped { opacity: 0.5; }
+        
+        #f1Slider::-webkit-slider-thumb { background: var(--c-f1); box-shadow: 0 0 12px var(--c-f1); }
+        #f2Slider::-webkit-slider-thumb { background: var(--c-f2); box-shadow: 0 0 12px var(--c-f2); }
+        #angleSlider::-webkit-slider-thumb { background: #e2e8f0; box-shadow: 0 0 12px rgba(255,255,255,0.4); }
+        #resSlider::-webkit-slider-thumb { background: var(--c-res); box-shadow: 0 0 12px var(--c-res); }
+
+        .divider { height: 1px; background: var(--glass-border); margin: 4px 0; }
+
+        .readout-card {
+            background: linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+            border: 1px solid var(--glass-border); border-radius: 12px; padding: 18px; margin-top: auto;
+        }
+        .formula { font-family: var(--font-mono); font-size: 0.68rem; color: var(--c-text-dim); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.08); line-height: 1.6; }
+        .result-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .result-row:last-child { margin-bottom: 0; }
+        .res-label { font-size: 0.78rem; color: var(--c-text-dim); }
+        .res-value { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 700; color: var(--c-res); }
+        .trend-bar { width: 100%; height: 3px; background: rgba(255,255,255,0.06); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+        .trend-fill { height: 100%; background: var(--c-res); border-radius: 2px; transition: width 0.15s ease-out; }
+
+        .tooltip {
+            position: absolute; pointer-events: none; z-index: 20;
+            background: rgba(15,23,42,0.92); backdrop-filter: blur(8px);
+            border: 1px solid var(--glass-border); border-radius: 8px;
+            padding: 8px 12px; font-size: 0.75rem; font-family: var(--font-mono);
+            opacity: 0; transition: opacity 0.15s; white-space: nowrap;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+        .tooltip.visible { opacity: 1; }
+
+        .limit-hint {
+            font-size: 0.68rem; color: var(--c-warn); font-family: var(--font-mono);
+            min-height: 1.2em; transition: opacity 0.2s; opacity: 0;
+        }
+        .limit-hint.show { opacity: 1; }
+
+        @media (max-width: 768px) {
+            body { flex-direction: column-reverse; }
+            .sidebar { width: 100%; height: 55%; border-left: none; border-top: 1px solid var(--glass-border); padding: 18px; gap: 14px; }
+            .viewport { height: 45%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="grid-bg"></div>
+    <main class="viewport" id="viewport">
+        <canvas id="labCanvas"></canvas>
+        <div class="tooltip" id="tooltip"></div>
+    </main>
+
+    <aside class="sidebar">
+        <div class="header">
+            <h1>矢量合成实验室</h1>
+            <p>Vector Synthesis Lab · Bidirectional Coupling</p>
+        </div>
+
+        <div class="mode-badge" id="modeBadge">
+            <span class="mode-dot"></span>
+            <span id="modeText">正向模式 · θ → F</span>
+        </div>
+
+        <div class="control-group">
+            <div class="label-row"><span style="color:var(--c-f1)">分力 F₁</span><span class="val-badge" id="f1Val">100 N</span></div>
+            <input type="range" id="f1Slider" min="0" max="200" value="100" step="1">
+        </div>
+        <div class="control-group">
+            <div class="label-row"><span style="color:var(--c-f2)">分力 F₂</span><span class="val-badge" id="f2Val">100 N</span></div>
+            <input type="range" id="f2Slider" min="0" max="200" value="100" step="1">
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-group">
+            <div class="label-row"><span>夹角 θ</span><span class="val-badge" id="angleVal">90°</span></div>
+            <input type="range" id="angleSlider" min="0" max="180" value="90" step="0.5">
+        </div>
+        <div class="control-group">
+            <div class="label-row"><span style="color:var(--c-res)">合力 |F|</span><span class="val-badge" id="resSliderVal">141.42 N</span></div>
+            <input type="range" id="resSlider" min="0" max="200" value="141" step="0.5">
+            <div class="limit-hint" id="limitHint">⚠ 已达物理极限</div>
+        </div>
+
+        <div class="readout-card">
+            <div class="formula" id="formulaDisplay">F = √(F₁² + F₂² + 2·F₁·F₂·cosθ)</div>
+            <div class="result-row">
+                <span class="res-label">合力 |F|</span>
+                <span class="res-value" id="resMag">141.42 N</span>
+            </div>
+            <div class="trend-bar"><div class="trend-fill" id="trendFill" style="width:70.7%"></div></div>
+            <div class="result-row" style="margin-top:10px;">
+                <span class="res-label">方向角 α (vs F₁)</span>
+                <span class="res-value" id="resDir" style="font-size:0.9rem;color:#e2e8f0;">45.0°</span>
+            </div>
+        </div>
+    </aside>
+
+<script>
+class VectorLabBidirectional {
+    constructor() {
+        this.canvas = document.getElementById('labCanvas');
+        this.ctx = this.canvas.getContext('2d', { alpha: false });
+        this.tooltip = document.getElementById('tooltip');
+        this.viewport = document.getElementById('viewport');
+
+        this.state = { f1: 100, f2: 100, theta: 90 };
+        this.computed = { resMag: 0, alpha: 0 };
+        this.scale = 1.5;
+        this.origin = { x: 0, y: 0 };
+        this.hoveredVector = null;
+        this.vectorPaths = [];
+        this.lastSource = 'angle'; // 'angle' | 'resultant'
+
+        this.colors = {
+            f1: '#fb7185', f2: '#38bdf8', res: '#4ade80',
+            comp: 'rgba(255,255,255,0.12)', text: '#94a3b8',
+            triangle: 'rgba(255,255,255,0.08)'
+        };
+
+        this.ui = {
+            f1: document.getElementById('f1Slider'),
+            f2: document.getElementById('f2Slider'),
+            angle: document.getElementById('angleSlider'),
+            res: document.getElementById('resSlider'),
+            f1Val: document.getElementById('f1Val'),
+            f2Val: document.getElementById('f2Val'),
+            angleVal: document.getElementById('angleVal'),
+            resSliderVal: document.getElementById('resSliderVal'),
+            resMag: document.getElementById('resMag'),
+            resDir: document.getElementById('resDir'),
+            trendFill: document.getElementById('trendFill'),
+            modeBadge: document.getElementById('modeBadge'),
+            modeText: document.getElementById('modeText'),
+            limitHint: document.getElementById('limitHint'),
+            formula: document.getElementById('formulaDisplay')
+        };
+
+        this.init();
+    }
+
+    init() {
+        this.bindEvents();
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        this.updateFromAngle(false);
+
+        this.viewport.addEventListener('mousemove', (e) => this.handleHover(e));
+        this.viewport.addEventListener('mouseleave', () => {
+            this.hoveredVector = null;
+            this.tooltip.classList.remove('visible');
+            this.draw();
+        });
+    }
+
+    bindEvents() {
+        // F1 / F2 变化 → 重新计算
+        const bindForce = (key, slider, display) => {
+            slider.addEventListener('input', (e) => {
+                this.state[key] = parseFloat(e.target.value);
+                display.textContent = `${this.state[key]} N`;
+                this.updateFromAngle(true);
+            });
+        };
+        bindForce('f1', this.ui.f1, this.ui.f1Val);
+        bindForce('f2', this.ui.f2, this.ui.f2Val);
+
+        // θ 变化 → 正向计算
+        this.ui.angle.addEventListener('input', (e) => {
+            this.state.theta = parseFloat(e.target.value);
+            this.lastSource = 'angle';
+            this.updateFromAngle(true);
+        });
+
+        // |F| 变化 → 逆向反算 θ
+        this.ui.res.addEventListener('input', (e) => {
+            const targetRes = parseFloat(e.target.value);
+            this.lastSource = 'resultant';
+            this.updateFromResultant(targetRes);
+        });
+    }
+
+    /** 正向：θ → F */
+    updateFromAngle(updateSlider) {
+        const rad = this.state.theta * Math.PI / 180;
+        const { f1, f2 } = this.state;
+        const resMag = Math.sqrt(f1*f1 + f2*f2 + 2*f1*f2*Math.cos(rad));
+        this.computeAlpha(f1, f2, rad, resMag);
+        this.computed.resMag = resMag;
+
+        if (updateSlider) {
+            this.syncResSlider(resMag);
+        }
+        this.updateUI(resMag);
+        this.draw();
+    }
+
+    /** 逆向：F → θ */
+    updateFromResultant(targetRes) {
+        const { f1, f2 } = this.state;
+        const minRes = Math.abs(f1 - f2);
+        const maxRes = f1 + f2;
+
+        let clamped = targetRes;
+        let isClamped = false;
+
+        if (targetRes < minRes) { clamped = minRes; isClamped = true; }
+        if (targetRes > maxRes) { clamped = maxRes; isClamped = true; }
+
+        // cosθ = (F² - F1² - F2²) / (2·F1·F2)
+        let cosTheta;
+        if (f1 < 0.01 && f2 < 0.01) {
+            cosTheta = 1; // 两力均为0，角度无意义
+        } else if (f1 < 0.01 || f2 < 0.01) {
+            cosTheta = 1; // 一个为0，角度无意义
+        } else {
+            cosTheta = (clamped*clamped - f1*f1 - f2*f2) / (2*f1*f2);
+        }
+        // 数值安全钳制
+        cosTheta = Math.max(-1, Math.min(1, cosTheta));
+
+        const theta = Math.acos(cosTheta) * 180 / Math.PI;
+        this.state.theta = theta;
+
+        // 同步角度滑块
+        this.ui.angle.value = theta.toFixed(1);
+        this.ui.angleVal.textContent = `${theta.toFixed(1)}°`;
+
+        // 用实际合法值重算合力
+        const rad = theta * Math.PI / 180;
+        const actualRes = Math.sqrt(f1*f1 + f2*f2 + 2*f1*f2*Math.cos(rad));
+        this.computeAlpha(f1, f2, rad, actualRes);
+        this.computed.resMag = actualRes;
+
+        // 极限提示
+        this.ui.limitHint.classList.toggle('show', isClamped);
+        this.ui.res.classList.toggle('clamped', isClamped);
+
+        this.updateUI(actualRes);
+        this.draw();
+    }
+
+    computeAlpha(f1, f2, rad, resMag) {
+        const fx = f1 + f2 * Math.cos(rad);
+        const fy = f2 * Math.sin(rad);
+        let alpha = Math.atan2(fy, fx) * 180 / Math.PI;
+        if (alpha < 0) alpha += 360;
+        this.computed.alpha = alpha;
+    }
+
+    syncResSlider(resMag) {
+        const { f1, f2 } = this.state;
+        const minR = Math.abs(f1 - f2);
+        const maxR = f1 + f2;
+        this.ui.res.min = minR.toFixed(1);
+        this.ui.res.max = maxR.toFixed(1);
+        this.ui.res.value = resMag.toFixed(1);
+        this.ui.resSliderVal.textContent = `${resMag.toFixed(2)} N`;
+        this.ui.limitHint.classList.remove('show');
+        this.ui.res.classList.remove('clamped');
+    }
+
+    updateUI(resMag) {
+        this.ui.angleVal.textContent = `${this.state.theta.toFixed(1)}°`;
+        this.ui.resSliderVal.textContent = `${resMag.toFixed(2)} N`;
+        this.ui.resMag.textContent = `${resMag.toFixed(2)} N`;
+        this.ui.resDir.textContent = `${this.computed.alpha.toFixed(1)}°`;
+
+        const maxPossible = this.state.f1 + this.state.f2;
+        const ratio = maxPossible > 0 ? (resMag / maxPossible) * 100 : 0;
+        this.ui.trendFill.style.width = `${ratio}%`;
+
+        // 模式指示
+        if (this.lastSource === 'resultant') {
+            this.ui.modeBadge.classList.add('inverse');
+            this.ui.modeText.textContent = '逆向模式 · F → θ';
+            this.ui.formula.textContent = 'θ = arccos((F²−F₁²−F₂²) / 2F₁F₂)';
+        } else {
+            this.ui.modeBadge.classList.remove('inverse');
+            this.ui.modeText.textContent = '正向模式 · θ → F';
+            this.ui.formula.textContent = 'F = √(F₁² + F₂² + 2·F₁·F₂·cosθ)';
+        }
+    }
+
+    resize() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = this.viewport.getBoundingClientRect();
+        this.canvas.width = rect.width * dpr;
+        this.canvas.height = rect.height * dpr;
+        this.ctx.scale(dpr, dpr);
+        this.w = rect.width;
+        this.h = rect.height;
+        this.draw();
+    }
+
+    handleHover(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        let closest = null, minDist = 20;
+        for (const v of this.vectorPaths) {
+            const d = this.ptSegDist(mx, my, v.sx, v.sy, v.ex, v.ey);
+            if (d < minDist) { minDist = d; closest = v; }
+        }
+        if (closest !== this.hoveredVector) { this.hoveredVector = closest; this.draw(); }
+        if (closest) {
+            this.tooltip.innerHTML = `<strong>${closest.label}</strong><br>${closest.mag.toFixed(2)} N`;
+            this.tooltip.style.left = `${e.clientX+16}px`;
+            this.tooltip.style.top = `${e.clientY-10}px`;
+            this.tooltip.classList.add('visible');
+            this.viewport.style.cursor = 'pointer';
+        } else {
+            this.tooltip.classList.remove('visible');
+            this.viewport.style.cursor = 'crosshair';
+        }
+    }
+
+    ptSegDist(px,py,x1,y1,x2,y2) {
+        const dx=x2-x1, dy=y2-y1, lenSq=dx*dx+dy*dy;
+        if(lenSq===0) return Math.hypot(px-x1,py-y1);
+        let t=((px-x1)*dx+(py-y1)*dy)/lenSq;
+        t=Math.max(0,Math.min(1,t));
+        return Math.hypot(px-(x1+t*dx), py-(y1+t*dy));
+    }
+
+    drawArrow(x,y,mag,angleRad,color,width,label,id) {
+        if(mag<0.5) return;
+        const len=mag*this.scale;
+        const ex=x+len*Math.cos(angleRad), ey=y-len*Math.sin(angleRad);
+        this.vectorPaths.push({sx:x,sy:y,ex,ey,label,mag,id});
+        const hovered = this.hoveredVector?.id===id;
+        const dc = hovered?'#ffffff':color;
+        const dw = hovered?width+2:width;
+
+        if(hovered){this.ctx.save();this.ctx.shadowColor=color;this.ctx.shadowBlur=16;}
+        this.ctx.beginPath();this.ctx.moveTo(x,y);this.ctx.lineTo(ex,ey);
+        this.ctx.strokeStyle=dc;this.ctx.lineWidth=dw;this.ctx.lineCap='round';this.ctx.stroke();
+
+        const hl=Math.min(14,len*0.25), a=Math.atan2(ey-y,ex-x);
+        this.ctx.beginPath();this.ctx.moveTo(ex,ey);
+        this.ctx.lineTo(ex-hl*Math.cos(a-Math.PI/6),ey-hl*Math.sin(a-Math.PI/6));
+        this.ctx.lineTo(ex-hl*Math.cos(a+Math.PI/6),ey-hl*Math.sin(a+Math.PI/6));
+        this.ctx.fillStyle=dc;this.ctx.fill();
+        if(hovered) this.ctx.restore();
+
+        const lx=ex+18*Math.cos(angleRad), ly=ey-18*Math.sin(angleRad);
+        this.ctx.font=`bold 12px 'JetBrains Mono',monospace`;
+        this.ctx.fillStyle=hovered?'#fff':color;
+        this.ctx.textAlign='center';this.ctx.textBaseline='middle';
+        this.ctx.fillText(label,lx,ly);
+
+        return {ex,ey};
+    }
+
+    draw() {
+        this.vectorPaths=[];
+        this.ctx.fillStyle='#020617';
+        this.ctx.fillRect(0,0,this.w,this.h);
+
+        // 自适应缩放与原点
+        const {f1,f2}=this.state;
+        const resMag=this.computed.resMag;
+        const maxLen=Math.max(f1,f2,resMag,1);
+        const avail=Math.min(this.w,this.h)/2*0.72;
+        this.scale=Math.min(Math.max(avail/maxLen,0.4),3.0);
+
+        const rad=this.state.theta*Math.PI/180;
+        const fx=f1+f2*Math.cos(rad), fy=f2*Math.sin(rad);
+        this.origin.x=this.w/2-(fx*this.scale)/2.5;
+        this.origin.y=this.h/2+(fy*this.scale)/3;
+
+        // 十字准星
+        this.ctx.strokeStyle='rgba(255,255,255,0.05)';this.ctx.lineWidth=1;
+        this.ctx.beginPath();
+        this.ctx.moveTo(this.origin.x,0);this.ctx.lineTo(this.origin.x,this.h);
+        this.ctx.moveTo(0,this.origin.y);this.ctx.lineTo(this.w,this.origin.y);
+        this.ctx.stroke();
+
+        const ox=this.origin.x, oy=this.origin.y;
+
+        // 绘制分力
+        const f1End = this.drawArrow(ox,oy,f1,0,this.colors.f1,3,'F₁','f1');
+        const f2End = this.drawArrow(ox,oy,f2,rad,this.colors.f2,3,'F₂','f2');
+
+        // 三角形闭合线 (F1终点 → F2终点)
+        if(f1End && f2End && this.state.theta > 0.5 && this.state.theta < 179.5) {
+            this.ctx.save();
+            this.ctx.setLineDash([6,4]);
+            this.ctx.strokeStyle=this.colors.triangle;
+            this.ctx.lineWidth=1.5;
+            this.ctx.beginPath();
+            this.ctx.moveTo(f1End.ex,f1End.ey);
+            this.ctx.lineTo(f2End.ex,f2End.ey);
+            this.ctx.stroke();
+            this.ctx.restore();
+        }
+
+        // 合力
+        if(resMag>0.5) {
+            const aRad=this.computed.alpha*Math.PI/180;
+            this.drawArrow(ox,oy,resMag,aRad,this.colors.res,4,'F','res');
+        }
+
+        // 角度弧
+        if(this.state.theta>0.5 && this.state.theta<179.5) {
+            const r=35;
+            this.ctx.beginPath();this.ctx.arc(ox,oy,r,-rad,0);
+            this.ctx.strokeStyle='rgba(255,255,255,0.2)';this.ctx.lineWidth=1.5;this.ctx.stroke();
+            const mid=-rad/2;
+            this.ctx.font="11px 'JetBrains Mono',monospace";
+            this.ctx.fillStyle=this.colors.text;
+            this.ctx.textAlign='center';this.ctx.textBaseline='middle';
+            this.ctx.fillText(`${this.state.theta.toFixed(1)}°`,ox+(r+18)*Math.cos(mid),oy+(r+18)*Math.sin(mid));
+        }
+
+        // 原点
+        this.ctx.beginPath();this.ctx.arc(ox,oy,4,0,Math.PI*2);
+        this.ctx.fillStyle='#fff';this.ctx.fill();
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => new VectorLabBidirectional());
+</script>
+</body>
+</html>
